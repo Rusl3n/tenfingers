@@ -83,8 +83,10 @@ public struct StreakSummary: Equatable, Sendable {
 public enum StreakCalculator {
     public static let maxFreezes = 2
     public static let fullDaysPerFreeze = 7
-    /// Починка (6e): не чаще раза в столько дней (номер пропущенного дня минус номер прежней починки).
-    public static let repairCooldownDays = 7
+    /// Починка: в любом окне из стольких дней (номера пропущенных дней) — не больше `repairsPerWindow` починок.
+    public static let repairWindowDays = 7
+    /// Починка: столько раз за окно `repairWindowDays` (с 3.0.3 — два раза в неделю, было — один).
+    public static let repairsPerWindow = 2
     /// Починка: время следующего дня не меньше стольких целей этого дня.
     public static let repairGoalFactor = 2.0
 
@@ -112,7 +114,7 @@ public enum StreakCalculator {
         var statuses: [String: DayStatus] = [:]
         var streak = 0, fullInRow = 0, fullInCurrent = 0, freezes = 0, longest = 0
         var visitRun = 0, visitLongest = 0, visitTotal = 0, goalRun = 0, goalLongest = 0, goalTotal = 0
-        var lastRepairIndex: Int?
+        var repairIndices: [Int] = []
         var repair = (pending: false, day: String?.none, streak: 0, need: 0.0, target: 0.0)
         let allDays = dayKeys(from: first, to: today)
         for (index, day) in allDays.enumerated() {
@@ -146,7 +148,7 @@ public enum StreakCalculator {
                     streak += 1
                     fullInRow = 0
                     statuses[day] = .frozen
-                } else if allowRepair, streak > 0, lastRepairIndex.map({ index - $0 >= repairCooldownDays }) ?? true,
+                } else if allowRepair, streak > 0, repairIndices.filter({ index - $0 < repairWindowDays }).count < repairsPerWindow,
                           index + 1 < allDays.count {
                     // Починка (решение 2): смотрим на следующий день.
                     let next = allDays[index + 1]
@@ -155,7 +157,7 @@ public enum StreakCalculator {
                     let target = repairGoalFactor * nextGoal
                     if status(days[next], goalSeconds: nextGoal) == .full,
                        (days[next]?.activeSeconds ?? 0) >= target {
-                        lastRepairIndex = index
+                        repairIndices.append(index)
                         streak += 1
                         fullInRow = 0
                         statuses[day] = .repaired

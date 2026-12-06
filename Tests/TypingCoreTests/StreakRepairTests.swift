@@ -17,7 +17,7 @@ private func oct(_ day: Int) -> String { day < 10 ? "2026-10-0\(day)" : "2026-10
 private func fiveFull() -> [(String, DayActivity)] { (1...5).map { (oct($0), full()) } }
 
 @Test func repairConstantsAndDayStatusRawValue() {
-    #expect(StreakCalculator.repairCooldownDays == 7)
+    #expect(StreakCalculator.repairWindowDays == 7 && StreakCalculator.repairsPerWindow == 2)
     #expect(StreakCalculator.repairGoalFactor == 2.0)
     #expect(DayStatus.repaired.rawValue == "repaired")
 }
@@ -73,20 +73,27 @@ private func fiveFull() -> [(String, DayActivity)] { (1...5).map { (oct($0), ful
     #expect(broken.current == 1)
 }
 
-@Test func repairCooldownIsSevenDays() {
-    // Починка 6-го; пропуск 12-го (6 дней спустя) не чинится, пропуск 13-го (7 дней) — чинится.
+@Test func twoRepairsPerSevenDays() {
+    // Починки 6-го и 8-го; третий пропуск 10-го (в том же окне из 7 дней) не чинится, 13-го — чинится:
+    // окно 7–13 содержит только починку 8-го.
     func summary(missed: Int) -> StreakSummary {
-        var list = fiveFull() + [(oct(7), minutes(20))]
-        for d in 8...(missed - 1) { list.append((oct(d), full())) }
+        var list = fiveFull() + [(oct(7), minutes(20)), (oct(9), minutes(20))]
+        for d in 10..<missed { list.append((oct(d), full())) }
         list.append((oct(missed + 1), minutes(20)))
         return StreakCalculator.summarize(days: days(list), today: oct(missed + 1), goalSeconds: goal)
     }
     let tooSoon = summary(missed: 12)
-    #expect(tooSoon.statuses[oct(6)] == .repaired && tooSoon.statuses[oct(12)] == DayStatus.none)
-    #expect(tooSoon.current == 1)
+    #expect(tooSoon.statuses[oct(6)] == .repaired && tooSoon.statuses[oct(8)] == .repaired)
+    #expect(tooSoon.statuses[oct(12)] == DayStatus.none && tooSoon.current == 1)
     let allowed = summary(missed: 13)
-    #expect(allowed.statuses[oct(6)] == .repaired && allowed.statuses[oct(13)] == .repaired)
-    #expect(allowed.current == 14)
+    #expect(allowed.statuses[oct(6)] == .repaired && allowed.statuses[oct(8)] == .repaired)
+    #expect(allowed.statuses[oct(13)] == .repaired && allowed.current == 14)
+    // Третий пропуск сразу после двух починок — разрыв.
+    let third = StreakCalculator.summarize(
+        days: days(fiveFull() + [(oct(7), minutes(20)), (oct(9), minutes(20)), (oct(11), minutes(20))]),
+        today: oct(11), goalSeconds: goal)
+    #expect(third.statuses[oct(6)] == .repaired && third.statuses[oct(8)] == .repaired)
+    #expect(third.statuses[oct(10)] == DayStatus.none && third.current == 1)
 }
 
 @Test func todayBeingTheNextDayShowsAPendingRepairAndKeepsTheStreakWhole() {
@@ -117,9 +124,13 @@ private func fiveFull() -> [(String, DayActivity)] { (1...5).map { (oct($0), ful
     let frozen = StreakCalculator.summarize(days: days((1...7).map { (oct($0), full()) }), today: oct(9),
                                             goalSeconds: goal)
     #expect(!frozen.repairPending && frozen.statuses[oct(8)] == .frozen)
-    // Починка была менее 7 дней назад — не «на волоске».
-    let list = fiveFull() + [(oct(7), minutes(20))] + (8...11).map { (oct($0), full()) }
-    let cooldown = StreakCalculator.summarize(days: days(list), today: oct(13), goalSeconds: goal)
+    // Одна починка за 7 дней — вторая ещё доступна, «на волоске».
+    let once = fiveFull() + [(oct(7), minutes(20))] + (8...11).map { (oct($0), full()) }
+    let second = StreakCalculator.summarize(days: days(once), today: oct(13), goalSeconds: goal)
+    #expect(second.repairPending && second.repairDay == oct(12))
+    // Две починки за 7 дней — не «на волоске».
+    let twice = fiveFull() + [(oct(7), minutes(20)), (oct(9), minutes(20)), (oct(10), full()), (oct(11), full())]
+    let cooldown = StreakCalculator.summarize(days: days(twice), today: oct(13), goalSeconds: goal)
     #expect(!cooldown.repairPending && cooldown.statuses[oct(12)] == DayStatus.none)
 }
 
